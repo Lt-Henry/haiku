@@ -687,6 +687,14 @@ Inode::UpdateNodeFromDisk()
 
 	memcpy(&fNode, node.Node(), sizeof(bfs_inode));
 	fNode.flags &= HOST_ENDIAN_TO_BFS_INT32(INODE_PERMANENT_FLAGS);
+
+	if (fCache != NULL)
+		file_cache_set_size(fCache, fNode.data.Size());
+	if (fMap != NULL) {
+		file_map_set_size(fMap, fNode.data.Size());
+		file_map_invalidate(fMap, 0, fNode.data.Size());
+	}
+
 	return B_OK;
 }
 
@@ -1265,7 +1273,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 	off_t pos, const uint8* buffer, size_t* _length, bool* _created)
 {
 	if (pos < 0)
-		return B_BAD_VALUE;
+		RETURN_ERROR(B_BAD_VALUE);
 
 	// needed to maintain the index
 	uint8 oldBuffer[MAX_INDEX_KEY_LENGTH];
@@ -1293,7 +1301,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		NodeGetter node(fVolume);
 		status = node.SetToWritable(transaction, this);
 		if (status != B_OK)
-			return status;
+			RETURN_ERROR(status);
 
 		recursive_lock_lock(&fSmallDataLock);
 
@@ -1366,7 +1374,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		NodeGetter node(fVolume);
 		status = node.SetToWritable(transaction, this);
 		if (status != B_OK)
-			return status;
+			RETURN_ERROR(status);
 
 		status = _AddSmallData(transaction, node, name, type, pos, buffer,
 			*_length);
@@ -1416,8 +1424,13 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		// initializing the index failed - it will just update the live
 		// queries in this case
 		if (pos < length || (uint64)pos < (uint64)oldLength) {
-			index.Update(transaction, name, type, oldData, oldLength,
-				indexBuffer, length, this);
+			status_t indexStatus = index.Update(transaction, name, type,
+				oldData, oldLength, indexBuffer, length, this);
+			if (indexStatus == B_BAD_VALUE) {
+				// Just remove the key instead.
+				index.Update(transaction, name, type,
+					oldData, oldLength, NULL, 0, this);
+			}
 		}
 	}
 
@@ -1735,7 +1748,7 @@ Inode::FindBlockRun(off_t pos, block_run& run, off_t& offset) const
 			}
 		}
 
-		return B_ENTRY_NOT_FOUND;
+		RETURN_ERROR(B_ENTRY_NOT_FOUND);
 	}
 	return fVolume->ValidateBlockRun(run);
 }
