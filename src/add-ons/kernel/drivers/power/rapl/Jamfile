@@ -1,4 +1,4 @@
-SubDir HAIKU_TOP src add-ons kernel power rapl ;
+SubDir HAIKU_TOP src add-ons kernel drivers power rapl ;
 
 UsePrivateHeaders drivers ;
 UsePrivateKernelHeaders ;
