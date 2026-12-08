@@ -822,7 +822,7 @@ notify_debugger(Thread* thread, Signal* signal, struct sigaction& handler,
 
 	threadDebugInfoLocker.Unlock();
 
-	siginfo_t info;
+	siginfo_t info = {};
 	info.si_signo = signal->Number();
 	info.si_code = signal->SignalCode();
 	info.si_errno = signal->ErrorCode();
@@ -875,7 +875,7 @@ setup_signal_frame(Thread* thread, struct sigaction* action, Signal* signal,
 	sigset_t signalMask)
 {
 	// prepare the data, we need to copy onto the user stack
-	signal_frame_data frameData;
+	signal_frame_data frameData = {};
 
 	// signal info
 	frameData.info.si_signo = signal->Number();
@@ -1160,8 +1160,9 @@ handle_signals(Thread* thread)
 					// Suspend the thread, unless there's already a signal to
 					// continue or kill pending.
 					locker.Lock();
+					thread_prepare_suspend();
 					bool resume = (thread->AllPendingSignals()
-								& (CONTINUE_SIGNALS | KILL_SIGNALS)) != 0;
+						& (CONTINUE_SIGNALS | KILL_SIGNALS)) != 0;
 					locker.Unlock();
 
 					if (!resume)
@@ -1450,7 +1451,7 @@ send_signal_to_thread_locked(Thread* thread, uint32 signalNumber,
 				mainThread->AddPendingSignal(SIGKILLTHR);
 
 				// wake up main thread
-				thread->going_to_suspend = false;
+				mainThread->going_to_suspend = false;
 				update_thread_signals_flag(mainThread);
 
 				SpinLocker locker(mainThread->scheduler_lock);
@@ -1623,7 +1624,7 @@ send_signal_to_thread_forced(Thread* thread, const Signal& signal)
 	if (error != B_OK)
 		return error;
 
-	InterruptsReadSpinLocker teamLocker(thread->team_lock);
+	InterruptsWriteSpinLocker teamLocker(thread->team_lock);
 	struct sigaction& teamHandler = thread->team->SignalActionFor(signal.Number());
 	sigset_t mask = SIGNAL_TO_MASK(signal.Number());
 	if (teamHandler.sa_handler == SIG_IGN || (thread->sig_block_mask & mask) != 0) {
@@ -2099,9 +2100,12 @@ static status_t
 sigaction_internal(int signal, const struct sigaction* act,
 	struct sigaction* oldAction)
 {
-	if (signal < 1 || signal > MAX_SIGNAL_NUMBER
-		|| (SIGNAL_TO_MASK(signal) & ~BLOCKABLE_SIGNALS) != 0)
+	if (signal < 1 || signal > MAX_SIGNAL_NUMBER)
 		return B_BAD_VALUE;
+	if ((SIGNAL_TO_MASK(signal) & ~BLOCKABLE_SIGNALS) != 0
+		&& act != NULL && act->sa_handler != SIG_DFL) {
+		return B_BAD_VALUE;
+	}
 
 	// get and lock the team
 	Team* team = thread_get_current_thread()->team;
@@ -2447,7 +2451,7 @@ _user_sigwait(const sigset_t *userSet, siginfo_t *userInfo, uint32 flags,
 
 	flags |= B_CAN_INTERRUPT;
 
-	siginfo_t info;
+	siginfo_t info = {};
 	status_t status = sigwait_internal(&set, &info, flags, timeout);
 	if (status == B_OK) {
 		// copy the info back to userland, if userSet is non-NULL

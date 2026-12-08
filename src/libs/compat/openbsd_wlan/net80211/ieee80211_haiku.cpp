@@ -181,13 +181,13 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 			if (op != SIOCS80211)
 				return B_BAD_VALUE;
 
-			// SIOCS80211SCAN is a no-op, scans cannot actually be initiated.
-			// But we can at least check if one is already in progress.
 			status_t status = EBUSY;
 
 			IFF_LOCKGIANT(ifp);
 			if (ic->ic_state == IEEE80211_S_SCAN || (ic->ic_flags & IEEE80211_F_BGSCAN) != 0)
 				status = EINPROGRESS;
+			else
+				status = ifp->if_ioctl(ifp, SIOCS80211SCAN, 0);
 			IFF_UNLOCKGIANT(ifp);
 
 			return status;
@@ -496,9 +496,8 @@ ieee80211_rtm_80211info_task(void* arg)
 }
 
 
-#if 0
 void
-ieee80211_notify_scan_done(struct ieee80211vap* vap)
+ieee80211_notify_scan_done(struct ifnet* ifp)
 {
 	TRACE("%s\n", __FUNCTION__);
 
@@ -507,9 +506,9 @@ ieee80211_notify_scan_done(struct ieee80211vap* vap)
 		KMessage message;
 		message.SetTo(messageBuffer, sizeof(messageBuffer), B_NETWORK_MONITOR);
 		message.AddInt32("opcode", B_NETWORK_WLAN_SCANNED);
-		message.AddString("interface", vap->iv_ifp->device_name);
+		message.AddString("interface", ifp->device_name);
 
 		sNotificationModule->send_notification(&message);
 	}
 }
-#endif
+
